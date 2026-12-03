@@ -6,11 +6,13 @@ here is a few hundred rows per day.
 from __future__ import annotations
 
 import json
+import math
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
 from . import config
+from .util import fits_verdict
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS items (
@@ -176,6 +178,94 @@ def items_between(start: datetime, end: datetime, min_score: float = 0.0) -> lis
             (start.isoformat(timespec="seconds"), end.isoformat(timespec="seconds"), min_score),
         ).fetchall()
     return [_row_to_item(r) for r in rows]
+
+
+def best_models(limit: int = 10) -> list[dict]:
+    """Highest teacher-fitness models stored so far. Read-only."""
+    with conn() as cx:
+        rows = cx.execute("SELECT * FROM items WHERE source_kind='model'").fetchall()
+    return rank_best_models([_row_to_item(r) for r in rows], limit)
+
+
+def rank_best_models(items: list[dict], limit: int = 10) -> list[dict]:
+    """Ten models, highest fitness first. Ties break on item score, then likes."""
+    limit = 10 if isinstance(limit, bool) or not isinstance(limit, int) else max(1, min(limit, 10))
+    ranked: list[tuple[tuple, dict]] = []
+    for item in items:
+        if item.get("source_kind") != "model":
+            continue
+        extra = item.get("extra") if isinstance(item.get("extra"), dict) else {}
+        model_id = _model_id(extra.get("model_id"))
+        fitness = _num(extra.get("teacher_fitness"))
+        if model_id is None or fitness is None:
+            continue
+        score = _num(item.get("score"))
+        if score is None:
+            score = 0.0
+        likes = _num(extra.get("likes"))
+        if likes is None:
+            likes = 0.0
+        params = _num(extra.get("params_b"))
+        license_id = extra.get("license")
+        if not isinstance(license_id, str):
+            license_id = ""
+        license_id = license_id.strip().replace("\n", " ")[:80]
+        page = f"https://huggingface.co/{model_id}"
+        url = page if item.get("url") == page else ""
+        vram = extra.get("vram") if isinstance(extra.get("vram"), dict) else {}
+        seen = item.get("first_seen_at")
+        if not isinstance(seen, str) or len(seen) > 40:
+            seen = ""
+        try:
+            fits = fits_verdict(vram) if vram else "unknown"
+        except TypeError:
+            fits = "unknown"
+        row = {
+            "model_id": model_id,
+            "url": url,
+            "params_b": params,
+            "fitness": int(fitness) if fitness.is_integer() else round(fitness, 1),
+            "score": round(score, 2),
+            "license": license_id,
+            "likes": int(likes),
+            "fits": fits,
+            "first_seen": seen,
+        }
+        ranked.append(((-fitness, -score, -likes, model_id.casefold()), row))
+    ranked.sort(key=lambda pair: pair[0])
+    out: list[dict] = []
+    seen_ids: set[str] = set()
+    for _key, row in ranked:
+        key = row["model_id"].casefold()
+        if key in seen_ids:
+            continue
+        seen_ids.add(key)
+        row["rank"] = len(out) + 1
+        out.append(row)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _num(value) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    if not math.isfinite(number):
+        return None
+    return number
+
+
+def _model_id(value) -> str | None:
+    if not isinstance(value, str):
+        return None
+    model_id = value.strip()
+    if not model_id or len(model_id) > 200 or any(ch.isspace() for ch in model_id):
+        return None
+    org, sep, name = model_id.partition("/")
+    if not sep or not org or not name or "/" in name:
+        return None
+    return model_id
 
 
 def _row_to_item(r: sqlite3.Row) -> dict:

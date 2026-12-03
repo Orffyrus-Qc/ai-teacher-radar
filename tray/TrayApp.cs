@@ -62,6 +62,8 @@ public sealed class TrayApp : ApplicationContext
             (_, _) => OpenPath($"{_cfg.BaseUrl}/health")));
         menu.Items.Add(new ToolStripMenuItem("Radar status (diagnostics)…", null,
             (_, _) => ShowStatus()));
+        menu.Items.Add(new ToolStripMenuItem("How the tools work", null,
+            (_, _) => OpenGuide()));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem("Exit", null, (_, _) => Exit()));
 
@@ -205,6 +207,9 @@ public sealed class TrayApp : ApplicationContext
             if (_form.Visible) _form.Render(status);
             if (_reports.Visible) _reports.SetState(status.StateLine, IconFactory.ColorFor(status.State));
 
+            var (bestOk, bestRows) = await _client.GetBestModelsAsync();
+            _reports.BindBest(bestOk, bestRows);
+
             var (dlOk, snap) = await _client.GetDownloadsAsync();
             if (dlOk)
             {
@@ -282,6 +287,12 @@ public sealed class TrayApp : ApplicationContext
     // NotifyIcon.Text throws above 63 chars.
     private static string Truncate(string s, int max = 63) =>
         s.Length <= max ? s : s[..(max - 1)] + "…";
+
+    private static void OpenGuide()
+    {
+        var file = Path.Combine(@"F:\Borg", "docs", "tools-guide", "index.html");
+        OpenPath(File.Exists(file) ? file : "http://127.0.0.1:5050/fusion-guide");
+    }
 
     private static void OpenPath(string target)
     {

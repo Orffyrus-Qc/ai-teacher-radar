@@ -91,7 +91,8 @@ public sealed class StatusForm : Form
                 (s.QueueEta is null ? "" : $"  —  {s.QueueEta}"),
             $"GPU          {s.GpuSummary}",
             $"Scheduler    {s.SchedulerMode}",
-            $"LLM          {(s.LlmReady ? "ready" : "not ready")} — {s.LlmDetail}"
+            $"LLM          {(s.LlmReady ? "ready" : "not ready")} — {s.LlmDetail}",
+            "Score        a review, not a download"
         };
         if (s.Error is not null) lines.Add($"Error        {s.Error}");
         _detail.Text = string.Join(Environment.NewLine, lines);

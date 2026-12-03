@@ -4,9 +4,10 @@ from __future__ import annotations
 import json
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Header, HTTPException, Query
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel
 
 from . import config, downloads, gpu, jobs, llm, render, scheduler, store
@@ -31,6 +32,18 @@ async def lifespan(_: FastAPI):
 
 
 api = FastAPI(title="AI Teacher Radar", version="1.0", lifespan=lifespan)
+
+_HOME_FILE = Path(__file__).with_name("home.html")
+
+
+@api.get("/", response_class=HTMLResponse)
+def home():
+    """Read-only status page. It does not start a harvest."""
+    try:
+        body = _HOME_FILE.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise HTTPException(status_code=500, detail="radar home page is missing") from exc
+    return HTMLResponse(body, headers={"Cache-Control": "no-store"})
 
 
 class JobRequest(BaseModel):
@@ -145,6 +158,13 @@ def queue():
 @api.get("/runs")
 def runs(limit: int = Query(25, ge=1, le=200)):
     return {"runs": store.recent_runs(limit)}
+
+
+@api.get("/best-models")
+def best_models():
+    """The ten highest fitness scores stored so far. It does not start a harvest."""
+    models = store.best_models(10)
+    return {"limit": 10, "count": len(models), "models": models}
 
 
 @api.get("/latest")

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 
@@ -99,6 +100,19 @@ public sealed class DownloadRow
 
 public sealed record DownloadsSnapshot(
     IReadOnlyList<DownloadRow> Rows, string Folder, bool HfAuth);
+
+public sealed class BestModelRow
+{
+    public int Rank { get; set; }
+    public string ModelId { get; set; } = "";
+    public string Url { get; set; } = "";
+    public string Params { get; set; } = "—";
+    public string Fitness { get; set; } = "—";
+    public string Score { get; set; } = "—";
+    public string License { get; set; } = "—";
+    public string Fits { get; set; } = "—";
+    public string FirstSeen { get; set; } = "—";
+}
 
 public sealed class RadarClient(AppConfig cfg)
 {
@@ -494,6 +508,62 @@ public sealed class RadarClient(AppConfig cfg)
         {
             return (false, new DownloadsSnapshot(Array.Empty<DownloadRow>(), "", false));
         }
+    }
+
+    public async Task<(bool Ok, IReadOnlyList<BestModelRow> Rows)> GetBestModelsAsync()
+    {
+        try
+        {
+            using var doc = await GetJsonAsync("/best-models");
+            var root = doc.RootElement;
+            var rows = new List<BestModelRow>();
+            if (root.TryGetProperty("models", out var arr) && arr.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in arr.EnumerateArray())
+                    rows.Add(ParseBestModel(item));
+            }
+            return (true, rows);
+        }
+        catch (Exception)
+        {
+            return (false, Array.Empty<BestModelRow>());
+        }
+    }
+
+    private static BestModelRow ParseBestModel(JsonElement item)
+    {
+        string Text(string name)
+        {
+            if (!item.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.String)
+                return "";
+            return value.GetString() ?? "";
+        }
+        string Number(string name, string suffix)
+        {
+            if (!item.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.Number)
+                return "—";
+            var number = value.GetDouble();
+            var body = Math.Abs(number - Math.Round(number)) < 0.001
+                ? Math.Round(number).ToString("0", CultureInfo.InvariantCulture)
+                : number.ToString("0.##", CultureInfo.InvariantCulture);
+            return body + suffix;
+        }
+        var seen = Text("first_seen");
+        var url = Text("url");
+        if (!url.StartsWith("https://huggingface.co/", StringComparison.Ordinal))
+            url = "";
+        return new BestModelRow
+        {
+            Rank = item.TryGetProperty("rank", out var rank) && rank.TryGetInt32(out var n) ? n : 0,
+            ModelId = Text("model_id"),
+            Url = url,
+            Params = Number("params_b", "B"),
+            Fitness = Number("fitness", "/10"),
+            Score = Number("score", ""),
+            License = Text("license") is { Length: > 0 } license ? license : "—",
+            Fits = Text("fits") is { Length: > 0 } fits ? fits : "—",
+            FirstSeen = seen.Length >= 10 ? seen[..10] : "—",
+        };
     }
 
     private static DownloadRow ParseDownload(JsonElement d)

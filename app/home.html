@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Teacher Radar</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #181a1e;
+    --card: #22262c;
+    --text: #e8e4d9;
+    --muted: #b7b1a4;
+    --dim: #8d8678;
+    --line: #343a42;
+    --warn: #e0b15a;
+    --ok: #7dcea0;
+    --busy: #e0b15a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.45 Segoe UI, sans-serif;
+  }
+  main { max-width: 960px; margin: 0 auto; padding: 28px 24px 64px; }
+  h1 { font-size: 1.7rem; font-weight: 650; margin: 0 0 10px; }
+  .card > h2 {
+    margin: 0 0 12px;
+    font-size: 0.78rem;
+    font-weight: 650;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--dim);
+  }
+  p { color: var(--muted); margin: 0 0 10px; }
+  a { color: var(--warn); }
+  .warn { color: var(--warn); }
+  .card {
+    background: var(--card);
+    border-radius: 10px;
+    padding: 16px 18px 18px;
+    margin: 16px 0;
+  }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 14px 0 0; }
+  button {
+    font: inherit;
+    color: var(--warn);
+    background: #2a2418;
+    border: 1px solid #6a5428;
+    border-radius: 6px;
+    padding: 7px 12px;
+    cursor: pointer;
+  }
+  button[aria-pressed="true"] { background: #3a321c; }
+  button:disabled { opacity: 0.55; cursor: default; }
+  .note { color: var(--dim); font-size: 0.92rem; }
+  dl {
+    display: grid;
+    grid-template-columns: 11rem 1fr;
+    gap: 7px 14px;
+    margin: 0;
+  }
+  dt { color: var(--dim); }
+  dd { margin: 0; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--dim); font-weight: 650; font-size: 0.85rem; }
+  .gpu-name { margin: 0 0 2px; color: var(--text); }
+  .gpu-stats { margin: 0 0 6px; color: var(--muted); }
+  .bar { height: 8px; background: #2c3138; border-radius: 4px; overflow: hidden; margin: 0 0 14px; }
+  .bar > span { display: block; height: 100%; width: 0; background: var(--ok); }
+  .brief h2, .brief h3, .brief h4 {
+    color: var(--text);
+    margin: 16px 0 6px;
+    font-size: 1.15rem;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  .brief h3 { font-size: 1.05rem; }
+  .brief h4 { font-size: 1rem; }
+  .brief p { margin: 0 0 8px; }
+  .brief ul, .brief ol { margin: 0 0 10px; padding-left: 1.3rem; color: var(--muted); }
+  .brief code { font-family: Consolas, monospace; font-size: 0.92em; color: var(--text); }
+  .brief pre {
+    white-space: pre-wrap;
+    background: #1b1e24;
+    border-radius: 8px;
+    padding: 10px 12px;
+    color: var(--text);
+  }
+  .miss { color: var(--warn); }
+  .table-wrap { overflow-x: auto; }
+  [hidden] { display: none !important; }
+  @media (max-width: 640px) {
+    dl { grid-template-columns: 1fr; gap: 2px; }
+    dd { margin-bottom: 8px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>AI Teacher Radar</h1>
+  <p class="warn">A fitness score is a review. It is not a license and not a download.</p>
+  <p>The score is a capped heuristic: code, a reasoning or distill name, a permissive license, size, likes, and an official org. A community merge or abliteration cannot score above 5. Ten out of ten is still not a pull.</p>
+  <p>The tray app reads the briefs. This page only reads. It does not start a harvest.</p>
+  <div class="toolbar" id="page-tabs">
+    <button type="button" id="tab-status" data-tab="status" aria-pressed="true">Status</button>
+    <button type="button" id="tab-best" data-tab="best" aria-pressed="false">All-time best</button>
+    <button type="button" id="read-again">Read again</button>
+    <span class="note" id="read-note">Reading Radar…</span>
+  </div>
+
+  <div id="panel-best">
+    <section class="card">
+      <h2>All-time best</h2>
+      <p>The ten models with the highest fitness stored so far. Equal fitness is ordered by item score, then by likes. Ten out of ten is still a review.</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Model</th>
+              <th>Params</th>
+              <th>Fitness</th>
+              <th>Score</th>
+              <th>License</th>
+              <th>Fits this rig</th>
+              <th>First seen</th>
+            </tr>
+          </thead>
+          <tbody id="best-rows"><tr><td colspan="8">Reading the stored scores…</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <div id="panel-status">
+  <section class="card" id="status-card">
+    <h2>Status</h2>
+    <dl>
+      <dt>Worker</dt><dd id="st-worker">Reading…</dd>
+      <dt>Job</dt><dd id="st-job">Reading…</dd>
+      <dt>Remaining</dt><dd id="st-remaining">Reading…</dd>
+      <dt>Queue</dt><dd id="st-queue">Reading…</dd>
+      <dt>GPU</dt><dd id="st-gpu">Reading…</dd>
+      <dt>Scheduler</dt><dd id="st-scheduler">Reading…</dd>
+      <dt>Notes model</dt><dd id="st-notes">Reading…</dd>
+      <dt>Synthesis</dt><dd id="st-synthesis">Reading…</dd>
+      <dt>Hugging Face</dt><dd id="st-hf">Reading…</dd>
+      <dt>Radar clock</dt><dd id="st-clock">Reading…</dd>
+    </dl>
+  </section>
+
+  <section class="card">
+    <h2>GPU</h2>
+    <div id="gpus"><p class="note">Reading the GPU probe…</p></div>
+  </section>
+
+  <section class="card">
+    <h2>Next scheduled runs</h2>
+    <table>
+      <thead><tr><th>Job</th><th>Next run</th></tr></thead>
+      <tbody id="upcoming"><tr><td colspan="2">Reading…</td></tr></tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Queue</h2>
+    <p id="queue-summary" class="note">Reading the queue…</p>
+    <table>
+      <thead><tr><th>Job</th><th>Kind</th><th>Slot</th><th>State</th><th>Origin</th><th>Model</th><th>Queued</th></tr></thead>
+      <tbody id="queue-rows"></tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Latest brief</h2>
+    <div class="toolbar" id="brief-kinds">
+      <button type="button" data-kind="weekly" aria-pressed="true">Weekly</button>
+      <button type="button" data-kind="daily" aria-pressed="false">Daily</button>
+      <button type="button" data-kind="search" aria-pressed="false">Search</button>
+    </div>
+    <div class="brief" id="brief"><p class="note">Reading the latest weekly brief…</p></div>
+  </section>
+  </div>
+
+  <p><a href="http://127.0.0.1:5050/fusion-guide">Borg tool guide</a> · <a href="/docs">API docs</a></p>
+</main>
+<script>
+(function () {
+  const KINDS = { weekly: "weekly", daily: "daily", search: "search" };
+  const PAGES = { status: "status", best: "best" };
+  let kind = "weekly";
+  let page = "status";
+  let reading = false;
+  let briefing = false;
+  let ranking = false;
+  const note = document.getElementById("read-note");
+  const again = document.getElementById("read-again");
+
+  function text(id, value) {
+    const el = document.getElementById(id);
+    el.textContent = value === undefined || value === null || value === "" ? "—" : String(value);
+  }
+
+  function clear(el) {
+    while (el.firstChild) el.removeChild(el.firstChild);
+  }
+
+  function cellRow(values) {
+    const tr = document.createElement("tr");
+    values.forEach(function (value) {
+      const td = document.createElement("td");
+      if (value && value.nodeType) td.appendChild(value);
+      else td.textContent = value === undefined || value === null || value === "" ? "—" : String(value);
+      tr.appendChild(td);
+    });
+    return tr;
+  }
+
+  function missRow(colspan, message) {
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = colspan;
+    td.className = "miss";
+    td.textContent = message;
+    tr.appendChild(td);
+    return tr;
+  }
+
+  function asNumber(value) {
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
+  }
+
+  function showNumber(value) {
+    const n = asNumber(value);
+    if (n === null) return null;
+    return Number.isInteger(n) ? String(n) : String(n);
+  }
+
+  function duration(seconds) {
+    const n = asNumber(seconds);
+    if (n === null) return null;
+    const whole = Math.round(n);
+    if (whole < 60) return whole + " s";
+    const minutes = Math.floor(whole / 60);
+    const rest = whole % 60;
+    if (minutes < 60) return minutes + " min " + rest + " s";
+    const hours = Math.floor(minutes / 60);
+    return hours + " h " + (minutes % 60) + " min";
+  }
+
+  function when(iso) {
+    if (!iso) return "—";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return String(iso);
+    const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mm = String(d.getMinutes()).padStart(2, "0");
+    const diff = d.getTime() - Date.now();
+    const mins = Math.round(Math.abs(diff) / 60000);
+    let rel = "under 1 min";
+    if (mins >= 1 && mins < 60) rel = mins + " min";
+    else if (mins >= 60 && mins < 1440) rel = Math.floor(mins / 60) + "h " + (mins % 60) + "m";
+    else if (mins >= 1440) rel = Math.floor(mins / 1440) + "d " + Math.floor((mins % 1440) / 60) + "h";
+    return days[d.getDay()] + " " + hh + ":" + mm + (diff >= 0 ? " (in " + rel + ")" : " (" + rel + " ago)");
+  }
+
+  async function fetchJson(path) {
+    const res = await fetch(path, { cache: "no-store" });
+    if (!res.ok) throw new Error(String(res.status));
+    return res.json();
+  }
+
+  function renderHealth(health) {
+    const worker = health.worker || {};
+    const eta = worker.eta || {};
+    const phase = worker.phase || "—";
+    text("st-worker", phase);
+    text("st-job", worker.job || "none");
+    const left = duration(eta.remaining_s);
+    text("st-remaining", left ? (eta.basis || "remaining") + " · " + left : (eta.basis || "—"));
+    const slots = Array.isArray(health.slots) ? health.slots.join(", ") : "";
+    text("st-scheduler", [health.scheduler_mode, slots].filter(Boolean).join(" · "));
+    const llm = health.llm || {};
+    const ready = llm.ready === true ? "ready" : (llm.ready === false ? "not ready" : "—");
+    const notes = [llm.model, ready, llm.detail].filter(function (part) {
+      return part !== undefined && part !== null && part !== "";
+    });
+    text("st-notes", notes.join(" · ") || "—");
+    text("st-synthesis", llm.synthesis_model || "—");
+    const hf = health.hf_auth || {};
+    text("st-hf", hf.ready === true ? "token ready" : (hf.ready === false ? "token not ready" : "—"));
+    text("st-clock", [health.now, health.tz].filter(Boolean).join(" · "));
+    const body = document.getElementById("upcoming");
+    clear(body);
+    const upcoming = Array.isArray(health.upcoming) ? health.upcoming : [];
+    if (!upcoming.length) {
+      body.appendChild(missRow(2, "No scheduled run was returned."));
+      return;
+    }
+    upcoming.forEach(function (item) {
+      body.appendChild(cellRow([item.id, when(item.next_run)]));
+    });
+  }
+
+  function renderGpu(gpu) {
+    const summary = gpu && gpu.summary ? gpu.summary : "—";
+    const busy = gpu && gpu.busy === true ? "busy" : (gpu && gpu.busy === false ? "idle" : null);
+    text("st-gpu", busy ? busy + " · " + summary : summary);
+    const host = document.getElementById("gpus");
+    clear(host);
+    const cards = gpu && Array.isArray(gpu.gpus) ? gpu.gpus : [];
+    if (!cards.length) {
+      const p = document.createElement("p");
+      p.className = "note";
+      p.textContent = "The GPU probe returned no cards.";
+      host.appendChild(p);
+      return;
+    }
+    const limit = gpu.policy ? asNumber(gpu.policy.util_pct) : null;
+    cards.forEach(function (card) {
+      const name = document.createElement("p");
+      name.className = "gpu-name";
+      const index = showNumber(card.index);
+      name.textContent = (index === null ? "GPU" : "GPU " + index) + (card.name ? "  " + card.name : "");
+      const stats = document.createElement("p");
+      stats.className = "gpu-stats";
+      const used = asNumber(card.vram_used_mib);
+      const total = asNumber(card.vram_total_mib);
+      const util = asNumber(card.util_pct);
+      const parts = [];
+      if (util !== null) parts.push(showNumber(util) + "%");
+      if (used !== null && total !== null) parts.push(used.toLocaleString("en-US") + " / " + total.toLocaleString("en-US") + " MiB");
+      else parts.push("VRAM not reported");
+      stats.textContent = parts.join("  ·  ");
+      const bar = document.createElement("div");
+      bar.className = "bar";
+      const fill = document.createElement("span");
+      if (used !== null && total !== null && total > 0) {
+        fill.style.width = Math.min(100, (used / total) * 100) + "%";
+      }
+      if (util !== null && limit !== null && util >= limit) fill.style.background = "var(--busy)";
+      bar.appendChild(fill);
+      host.appendChild(name);
+      host.appendChild(stats);
+      host.appendChild(bar);
+    });
+  }
+
+  function renderQueue(queue) {
+    const waiting = asNumber(queue.waiting);
+    const deferred = Array.isArray(queue.deferred_by_gpu) ? queue.deferred_by_gpu.length : null;
+    const eta = queue.eta || {};
+    const bits = [];
+    if (waiting !== null) bits.push(waiting + " waiting");
+    if (deferred) bits.push(deferred + " deferred by GPU");
+    const left = duration(eta.remaining_s);
+    if (left && waiting !== 0) bits.push(left);
+    if (eta.basis) bits.push(eta.basis);
+    text("st-queue", bits.join(" · ") || "—");
+    const summary = document.getElementById("queue-summary");
+    const jobs = Array.isArray(queue.jobs) ? queue.jobs : [];
+    if (waiting === 0 || (waiting === null && !jobs.length)) {
+      summary.textContent = "Nothing is waiting.";
+    } else if (waiting !== null && jobs.length < waiting) {
+      summary.textContent = "Showing " + jobs.length + " of " + waiting + " waiting jobs.";
+    } else {
+      summary.textContent = "Waiting jobs from this read.";
+    }
+    const body = document.getElementById("queue-rows");
+    clear(body);
+    jobs.forEach(function (job) {
+      body.appendChild(cellRow([
+        job.id,
+        job.kind,
+        job.slot,
+        job.state,
+        job.origin,
+        job.model,
+        when(job.created_at)
+      ]));
+    });
+  }
+
+  function esc(value) {
+    return String(value).replace(/[&<>"']/g, function (ch) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[ch];
+    });
+  }
+
+  function inline(value) {
+    let html = esc(value);
+    html = html.replace(/`([^`]+)`/g, "<code>$1</code>");
+    html = html.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    html = html.replace(/(^|[^*])\*([^*]+)\*/g, "$1<em>$2</em>");
+    html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, "$1 ($2)");
+    return html;
+  }
+
+  function renderBrief(raw) {
+    let source = String(raw).replace(/\r\n/g, "\n");
+    if (source.startsWith("---\n")) {
+      const end = source.indexOf("\n---", 3);
+      if (end !== -1) source = source.slice(end + 4).replace(/^\n+/, "");
+    }
+    let cut = false;
+    if (source.length > 120000) {
+      source = source.slice(0, 120000);
+      cut = true;
+    }
+    const lines = source.split("\n");
+    let html = "";
+    let list = "";
+    function closeList() {
+      if (list) {
+        html += "</" + list + ">";
+        list = "";
+      }
+    }
+    let code = false;
+    let codeBuf = "";
+    lines.forEach(function (line) {
+      if (line.trim().startsWith("```")) {
+        if (code) {
+          html += "<pre>" + esc(codeBuf.replace(/\n$/, "")) + "</pre>";
+          codeBuf = "";
+          code = false;
+        } else {
+          closeList();
+          code = true;
+        }
+        return;
+      }
+      if (code) {
+        codeBuf += line + "\n";
+        return;
+      }
+      if (!line.trim()) {
+        closeList();
+        return;
+      }
+      const heading = /^(#{1,3})\s+(.*)$/.exec(line);
+      if (heading) {
+        closeList();
+        const level = heading[1].length + 1;
+        html += "<h" + level + ">" + inline(heading[2]) + "</h" + level + ">";
+        return;
+      }
+      const bullet = /^[-*]\s+(.*)$/.exec(line.trim());
+      if (bullet) {
+        if (list !== "ul") {
+          closeList();
+          html += "<ul>";
+          list = "ul";
+        }
+        html += "<li>" + inline(bullet[1]) + "</li>";
+        return;
+      }
+      const numbered = /^\d+\.\s+(.*)$/.exec(line.trim());
+      if (numbered) {
+        if (list !== "ol") {
+          closeList();
+          html += "<ol>";
+          list = "ol";
+        }
+        html += "<li>" + inline(numbered[1]) + "</li>";
+        return;
+      }
+      closeList();
+      if (/^---+$/.test(line.trim())) {
+        html += "<hr>";
+        return;
+      }
+      html += "<p>" + inline(line.trim()) + "</p>";
+    });
+    if (code) html += "<pre>" + esc(codeBuf.replace(/\n$/, "")) + "</pre>";
+    closeList();
+    if (cut) html += "<p>The brief is longer than this page shows.</p>";
+    return html;
+  }
+
+  function showPage(next) {
+    if (!PAGES[next]) return;
+    page = next;
+    document.getElementById("panel-status").hidden = next === "best";
+    document.getElementById("panel-best").hidden = false;
+    document.querySelectorAll("#page-tabs button[data-tab]").forEach(function (item) {
+      item.setAttribute("aria-pressed", item.getAttribute("data-tab") === next ? "true" : "false");
+    });
+  }
+
+  function paramsLabel(value) {
+    const n = asNumber(value);
+    if (n === null) return "—";
+    const text = Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100);
+    return text + "B";
+  }
+
+  function fitnessLabel(value) {
+    const n = asNumber(value);
+    if (n === null) return "—";
+    return (Number.isInteger(n) ? String(n) : String(n)) + "/10";
+  }
+
+  function dayLabel(iso) {
+    if (!iso) return "—";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "—";
+    const month = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return d.getFullYear() + "-" + month + "-" + day;
+  }
+
+  function modelCell(row) {
+    const name = row && typeof row.model_id === "string" ? row.model_id : "";
+    const url = row && typeof row.url === "string" ? row.url : "";
+    if (!name) return "—";
+    if (url.indexOf("https://huggingface.co/") !== 0) return name;
+    const link = document.createElement("a");
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.textContent = name;
+    return link;
+  }
+
+  function renderBest(payload) {
+    const body = document.getElementById("best-rows");
+    clear(body);
+    const models = payload && Array.isArray(payload.models) ? payload.models.slice(0, 10) : [];
+    if (!models.length) {
+      body.appendChild(missRow(8, "No scored models are stored yet."));
+      return;
+    }
+    models.forEach(function (row) {
+      body.appendChild(cellRow([
+        row.rank,
+        modelCell(row),
+        paramsLabel(row.params_b),
+        fitnessLabel(row.fitness),
+        asNumber(row.score) === null ? "—" : String(row.score),
+        row.license || "—",
+        row.fits || "—",
+        dayLabel(row.first_seen)
+      ]));
+    });
+  }
+
+  async function readBest() {
+    if (ranking) return;
+    ranking = true;
+    const body = document.getElementById("best-rows");
+    clear(body);
+    const waiting = document.createElement("tr");
+    const waitingCell = document.createElement("td");
+    waitingCell.colSpan = 8;
+    waitingCell.className = "note";
+    waitingCell.textContent = "Reading the stored scores…";
+    waiting.appendChild(waitingCell);
+    body.appendChild(waiting);
+    try {
+      renderBest(await fetchJson("/best-models"));
+    } catch (err) {
+      clear(body);
+      body.appendChild(missRow(8, "The all-time best list did not load."));
+    } finally {
+      ranking = false;
+    }
+  }
+
+  async function readBrief() {
+    if (briefing) return;
+    briefing = true;
+    const host = document.getElementById("brief");
+    host.textContent = "Reading the latest " + kind + " brief…";
+    try {
+      const res = await fetch("/latest?kind=" + kind + "&format=md", { cache: "no-store" });
+      if (res.status === 404) {
+        host.textContent = "No " + kind + " brief yet.";
+        return;
+      }
+      if (!res.ok) throw new Error(String(res.status));
+      const html = renderBrief(await res.text());
+      if (!html) {
+        host.textContent = "The latest " + kind + " brief was empty.";
+        return;
+      }
+      host.innerHTML = html;
+    } catch (err) {
+      host.textContent = "The latest " + kind + " brief did not load.";
+    } finally {
+      briefing = false;
+    }
+  }
+
+  async function readAll() {
+    if (reading) return;
+    reading = true;
+    again.disabled = true;
+    note.textContent = "Reading Radar…";
+    const healthP = fetchJson("/health");
+    const gpuP = fetchJson("/gpu");
+    const queueP = fetchJson("/queue");
+    const briefP = readBrief();
+    const bestP = readBest();
+    const health = await Promise.allSettled([healthP, gpuP, queueP]);
+    if (health[0].status === "fulfilled") renderHealth(health[0].value);
+    else {
+      ["st-worker", "st-job", "st-remaining", "st-scheduler", "st-notes", "st-synthesis", "st-hf", "st-clock"].forEach(function (id) {
+        text(id, "Radar did not answer.");
+      });
+      const body = document.getElementById("upcoming");
+      clear(body);
+      body.appendChild(missRow(2, "Radar did not answer."));
+    }
+    if (health[1].status === "fulfilled") renderGpu(health[1].value);
+    else {
+      text("st-gpu", "Radar did not answer.");
+      const host = document.getElementById("gpus");
+      clear(host);
+      const p = document.createElement("p");
+      p.className = "miss";
+      p.textContent = "The GPU probe did not answer.";
+      host.appendChild(p);
+    }
+    if (health[2].status === "fulfilled") renderQueue(health[2].value);
+    else {
+      text("st-queue", "Radar did not answer.");
+      document.getElementById("queue-summary").textContent = "The queue did not answer.";
+      clear(document.getElementById("queue-rows"));
+    }
+    await briefP;
+    await bestP;
+    const failed = health.some(function (item) { return item.status !== "fulfilled"; });
+    note.textContent = failed ? "Part of this read did not answer. Read again tries the same GET requests." : "This read is done. Read again asks Radar again. It does not queue a job.";
+    reading = false;
+    again.disabled = false;
+  }
+
+  again.addEventListener("click", function () { readAll(); });
+  document.getElementById("page-tabs").addEventListener("click", function (event) {
+    const button = event.target.closest("button[data-tab]");
+    if (!button || !PAGES[button.getAttribute("data-tab")]) return;
+    showPage(button.getAttribute("data-tab"));
+  });
+  document.getElementById("brief-kinds").addEventListener("click", function (event) {
+    const button = event.target.closest("button");
+    if (!button || !KINDS[button.getAttribute("data-kind")]) return;
+    kind = button.getAttribute("data-kind");
+    document.querySelectorAll("#brief-kinds button").forEach(function (item) {
+      item.setAttribute("aria-pressed", item === button ? "true" : "false");
+    });
+    readBrief();
+  });
+  readAll();
+})();
+</script>
+</body>
+</html>

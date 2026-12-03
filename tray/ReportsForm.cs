@@ -23,10 +23,12 @@ public sealed class ReportsForm : Form
     private readonly System.Windows.Forms.Timer _debounce = new() { Interval = 900 };
     private readonly TabControl _tabs = new();
     private readonly DownloadsPanel _downloads;
+    private readonly BestModelsPanel _best = new();
 
     private readonly SplitContainer _split;
     private List<ReportEntry> _all = [];
     private string? _current;
+    private bool _showedBest;
 
     public ReportsForm(AppConfig cfg)
     {
@@ -134,6 +136,10 @@ public sealed class ReportsForm : Form
         downloadsPage.Controls.Add(_downloads);
         _tabs.TabPages.Add(reportsPage);
         _tabs.TabPages.Add(downloadsPage);
+        var bestPage = new TabPage("All-time best") { BackColor = Bg, ForeColor = Fg };
+        bestPage.Controls.Add(_best);
+        _tabs.TabPages.Add(bestPage);
+        _tabs.SelectedIndex = 2;
 
         // One strip at the bottom: what you are reading on the left, what the
         // radar is doing on the right, so this window alone tells you both.
@@ -154,7 +160,18 @@ public sealed class ReportsForm : Form
         strip.Controls.Add(_status);
         strip.Controls.Add(_state);
 
-        Controls.AddRange([_tabs, strip, bar]);
+        var banner = new Label
+        {
+            Dock = DockStyle.Top,
+            Height = 28,
+            Text = "A fitness score is a review. It is not a license and not a download.",
+            TextAlign = ContentAlignment.MiddleLeft,
+            Padding = new Padding(12, 0, 8, 0),
+            ForeColor = Color.FromArgb(224, 177, 90),
+            BackColor = Color.FromArgb(36, 32, 24),
+        };
+
+        Controls.AddRange([_tabs, strip, banner, bar]);
 
         // A run finishing mid-read should show up without a manual refresh.
         try
@@ -241,6 +258,11 @@ public sealed class ReportsForm : Form
     protected override void OnShown(EventArgs e)
     {
         base.OnShown(e);
+        if (!_showedBest && _tabs.TabCount > 2)
+        {
+            _tabs.SelectedIndex = 2;
+            _showedBest = true;
+        }
         // Set once the form has its real width, or the value is discarded.
         var wanted = 330;
         var max = Math.Max(_split.Panel1MinSize + 1, _split.Width - _split.Panel2MinSize - 6);
@@ -274,6 +296,8 @@ public sealed class ReportsForm : Form
 
     public void BindDownloads(IReadOnlyList<DownloadRow> rows, string folder, bool hfAuth = false) =>
         _downloads.Bind(rows, folder, hfAuth);
+
+    public void BindBest(bool ok, IReadOnlyList<BestModelRow> rows) => _best.Bind(ok, rows);
 
     private const string DefaultChoice = "(configured default)";
 
